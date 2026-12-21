@@ -459,6 +459,7 @@ var tmi = (() => {
           this.sendQueue = [];
           this.username = "";
           this.channels = [];
+          this.queuedJoins = /* @__PURE__ */ new Set();
           this.globaluserstate = {};
           this.userstate = {};
           this.lastJoined = "";
@@ -563,10 +564,12 @@ ${JSON.stringify(message, null, 4)}`);
                 const joinQueue = new Queue(joinInterval);
                 const joinChannels = [.../* @__PURE__ */ new Set([...this.opts.channels, ...this.channels])];
                 this.channels = [];
+                this.queuedJoins = new Set(joinChannels);
                 for (let i = 0; i < joinChannels.length; i++) {
                   const channel2 = joinChannels[i];
                   joinQueue.add(() => {
-                    if (this._isConnected()) {
+                    if (this.queuedJoins.has(channel2) && this._isConnected()) {
+                      this.queuedJoins.delete(channel2);
                       this.join(channel2).catch((err) => this.log.error(err));
                     }
                   });
@@ -1863,9 +1866,10 @@ ${JSON.stringify(message, null, 4)}`);
           });
         }
         part(channel) {
-          if (!this._isConnected()) {
-            this.channels = this.channels.filter((v) => v !== _.channel(channel));
-          }
+          const name = _.channel(channel);
+          this.queuedJoins.delete(name);
+          this.opts.channels = this.opts.channels.filter((v) => v !== name);
+          this.channels = this.channels.filter((v) => v !== name);
           return this._sendCommand(
             { delay: null, channel: null, command: `PART ${channel}` },
             (res, rej) => this.once("_promisePart", (err) => !err ? res([_.channel(channel)]) : rej(err))
